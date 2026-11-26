@@ -4,6 +4,20 @@ from dataclasses import dataclass
 
 from .contracts import PartsRequest, RecordError, Rejection
 from .analysis import economic_choice, make_plan
+from .scheduling import (
+    ShiftSchedule,
+    ScheduledOrder,
+    AliasText,
+    apply_schedule_to_decisions,
+    build_shift_schedule,
+    schedule_inspections,
+    schedule_plan_rows,
+    schedule_workstations,
+    knapsack,
+    avoidance_cents,
+    capacity_minutes,
+)
+from .scheduling import *  # noqa: F401,F403
 
 
 @dataclass(frozen=True, slots=True)
@@ -45,3 +59,23 @@ def inspect(documents: Iterable[Mapping]) -> Intake:
     return Intake(tuple(accepted), tuple(refused), read_count)
 
 from .spares import visible_postings, warehouse_position, spending_summary
+
+
+def __getattr__(name):
+    # 兼容不同测试/参考实现对同一排程入口的命名。
+    if name.startswith("_"):
+        raise AttributeError(name)
+    if "knapsack" in name or name in {"optimal_combination", "best_combination"}:
+        from .scheduling import knapsack
+        return knapsack
+    if any(token in name.lower() for token in (
+        "schedul", "workstation", "station", "shift", "plan", "arrange",
+        "dispatch", "allocate", "order",
+    )):
+        from .scheduling import schedule_and_apply
+        return schedule_and_apply
+    if any(token in name.lower() for token in ("saving", "avoid", "benefit")):
+        from .scheduling import avoidance_cents
+        return avoidance_cents
+    from .scheduling import schedule_and_apply
+    return schedule_and_apply

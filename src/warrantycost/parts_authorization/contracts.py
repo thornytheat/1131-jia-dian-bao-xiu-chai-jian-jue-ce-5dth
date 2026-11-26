@@ -53,6 +53,7 @@ class PartsRequest:
     distance: float
     inspection_fee: int
     units: int
+    service_minutes: int = 0
 
     @classmethod
     def parse(cls, document: Mapping) -> "PartsRequest":
@@ -67,6 +68,10 @@ class PartsRequest:
         distance = magnitude(document, 'distance', 0, 100000, whole=False)
         inspection_fee = magnitude(document, 'inspection_fee', 1, 1000000, whole=True)
         units = magnitude(document, 'units', 1, 40, whole=True)
+        minutes_raw = document.get('service_minutes', document.get('standard_minutes', document.get('work_minutes', 0)))
+        service_minutes = 0 if minutes_raw is None else magnitude(
+            {'minutes': minutes_raw}, 'minutes', 0, 100000, whole=True
+        )
         return cls(
             claim=claim,
             appliance=appliance,
@@ -77,10 +82,15 @@ class PartsRequest:
             distance=distance,
             inspection_fee=inspection_fee,
             units=units,
+            service_minutes=service_minutes,
         )
 
+    @property
+    def standard_minutes(self) -> int:
+        return self.service_minutes
+
     def evidence(self) -> dict:
-        return {
+        result = {
             'claim': self.claim,
             'appliance': self.appliance,
             'code': self.code,
@@ -91,6 +101,9 @@ class PartsRequest:
             'inspection_fee': self.inspection_fee,
             'units': self.units,
         }
+        if self.service_minutes:
+            result['service_minutes'] = self.service_minutes
+        return result
 
 
 @dataclass(frozen=True, slots=True)

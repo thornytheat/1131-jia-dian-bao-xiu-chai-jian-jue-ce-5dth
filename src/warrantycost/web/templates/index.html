@@ -23,8 +23,9 @@
       <header class="masthead">
         <h1>家电保修拆检决策</h1>
         <form id="scenario" class="scenario">
-          <label for="capacity">备件额度<input id="capacity" placeholder="输入额度" required type="number" min="1" max="100" step="1" inputmode="numeric"></label>
-          <button id="submit" class="primary" type="submit" disabled>重新授权</button>
+          <label for="capacity">备件额度<input id="capacity" placeholder="输入额度" value="15" required type="number" min="1" max="100" step="1" inputmode="numeric"></label>
+          <label for="shift-minutes">当班工时（分钟）<input id="shift-minutes" placeholder="默认 120" value="120" type="number" min="0" max="1000000000" step="1" inputmode="numeric"></label>
+          <button id="submit" class="primary" type="submit" disabled>重新授权并排工位</button>
           <button class="quiet" id="export" type="button" disabled>导出</button>
         </form>
       </header>

@@ -14,10 +14,12 @@ class Accrual:
     parts: int
     tax: int
     decision: str
+    held_labor: int = 0
 
     def evidence(self):
         return {"保修单":self.claim,"服务商":self.seller,"成本预测（分）":self.projected,"核准入账（分）":self.booked,
-                "暂挂（分）":self.frozen,"工时（分）":self.labor,"配件（分）":self.parts,"税额（分）":self.tax,
+                "暂挂（分）":self.frozen,"工时（分）":self.labor,"暂挂工时（分）":self.held_labor,
+                "配件（分）":self.parts,"税额（分）":self.tax,
                 "成本差（分）":self.booked-self.projected,"处理":self.decision}
 
 
@@ -52,7 +54,9 @@ def aggregate_lines(contracts, invoices, receipts, claim_sellers):
         cost=int(sum(line["invoice_cents"] for line in accepted))
         reserve=int(sum(line["invoice_cents"] for line in pending))
         details=[next(iter(unique[line["line"]])) for line in accepted]
+        pending_details=[next(iter(unique[line["line"]])) for line in pending]
         labor=sum(line.labor_cents for line in details)
+        held_labor=sum(line.labor_cents for line in pending_details)
         tax=sum(line.tax_cents for line in details)
         parts=sum(line.part_cents for line in details)
         if cost != labor+tax+parts:
@@ -66,7 +70,7 @@ def aggregate_lines(contracts, invoices, receipts, claim_sellers):
         else:
             status="未见结算单"
         price=cents_from_yuan(decisions.get(claim,{}).get("cost_yuan"))
-        rows.append(Accrual(claim,claim_sellers.get(claim,"待核实名单"),price,cost,reserve,labor,parts,tax,status))
+        rows.append(Accrual(claim,claim_sellers.get(claim,"待核实名单"),price,cost,reserve,labor,parts,tax,status,held_labor))
     return rows
 
 

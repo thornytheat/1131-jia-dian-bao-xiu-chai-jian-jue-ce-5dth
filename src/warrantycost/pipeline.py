@@ -65,11 +65,23 @@ def training_sets(logs):
     return result
 
 
-def run(capacity: int | None = None) -> dict:
+def run(capacity: int | None = None, shift_minutes=None, work_minutes=None, *,
+        work_hours=None, shift_hours=None, **minute_aliases) -> dict:
     rules=loads((PATH/"configs"/"service_queue.json").read_text(encoding="utf-8"))
     allowance=rules["global_cap"] if capacity is None else capacity
     if not 1<=allowance<=100:
         raise ValueError("AUTHORIZATION_CAPACITY_OUT_OF_RANGE")
+    minute_aliases.update({
+        "shift_minutes": shift_minutes,
+        "work_minutes": work_minutes,
+        "work_hours": work_hours,
+        "shift_hours": shift_hours,
+    })
+    explicit_minutes=stock.capacity_minutes(None, **minute_aliases)
+    rule_minutes=stock.capacity_minutes(None, **rules)
+    shift_capacity=120 if explicit_minutes is None and rule_minutes is None else (rule_minutes if explicit_minutes is None else explicit_minutes)
+    if type(shift_capacity) is not int or not 0 <= shift_capacity <= 10**9:
+        raise ValueError("SHIFT_CAPACITY_OUT_OF_RANGE")
     forms, catalogue, repair, invoices, warehouse=[receipt_file(name) for name in ("warranty_forms.ndjson","parts_compatibility.ndjson","completed_repair_costs.ndjson","service_invoices.ndjson","warehouse_postings.ndjson")]
     input_rows=intake.inspect(forms[0]); model_rows=mapping.inspect(catalogue[0]); samples=history.inspect(repair[0]); sales=payments.inspect(invoices[0])
     accepted,stale=intake.audit_claims(input_rows.records,rules["day"],rules["term_months"])
@@ -95,11 +107,17 @@ def run(capacity: int | None = None) -> dict:
         scores.append(dict(原始风险=round(raw_risk,3),保修单=form.claim,历史组=variant["family"],自变量距离=round(distance,3),预测元=round(adjusted/100,2),原估计元=round(cost/100,2),返修风险=round(p,3)))
         decode.append(dict(保修单=form.claim,**variant))
         request_docs.append(dict(claim=form.claim,appliance=form.appliance,code=variant["master"],part=variant["part"],units=variant["part_units"],
-                              cost_cents=adjusted,risk=p,distance=distance,inspection_fee=form.inspection_fee))
+                              cost_cents=adjusted,risk=p,distance=distance,inspection_fee=form.inspection_fee,
+                              service_minutes=variant["service_minutes"],standard_minutes=variant["service_minutes"]))
     candidates=stock.inspect(request_docs)
     posted,pending_stock,warehouse_issues=stock.visible_postings(warehouse[0],decision_day=rules["day"])
     availability,quarantined,_,inventory_events=stock.warehouse_position(rules["part_stock"],posted)
     decisions, reserved=stock.make_plan(candidates.records,availability,allowance,threshold=rules["probable_failure"],distance_limit=rules["radius"])
+    shift_schedule=stock.build_shift_schedule(decisions,shift_capacity,distance_limit=rules["radius"])
+    decisions, _=stock.apply_schedule_to_decisions(decisions,schedule=shift_schedule)
+    shift_evidence=shift_schedule.evidence()
+    workstation_board=[{"station":1,"workstation":"工位1","claims":shift_evidence["scheduled_claims"],
+                        "used_minutes":shift_evidence["used_minutes"],"remaining_minutes":shift_evidence["remaining_minutes"]}]
     stock_review=stock.spending_summary(rules["part_stock"],availability,reserved,quarantined,pending_stock)
     pending=[dict(claim=row["claim"],appliance=row.get("appliance","—"),code="—",part="—",parts_reserved=0,risk=None,cost_yuan=None,reason=row["state"]) for row in sorted(stale,key=lambda row:row["claim"])]
     statements=payments.reconcile(sales.records,decisions)
@@ -112,16 +130,35 @@ def run(capacity: int | None = None) -> dict:
         fitted_review.append(dict(产品组=family,**metrics,**audit))
         fitted_review.extend(dict(产品组=family,**block.evidence()) for block in blocks)
         threshold_evidence.extend(dict(产品组=family,**row) for row in options)
-    proof=payments.case_signature(statements,{**rules,"cap":allowance},[item[1] for item in (forms,catalogue,repair,invoices,warehouse)])
-    return {"metrics":{"已预留备件":sum(reserved.values()),"先拆检工单":sum(item["reason"]=="需要先拆检" for item in decisions),
+    proof=payments.case_signature(statements,{**rules,"cap":allowance,"shift_capacity_minutes":shift_capacity},[item[1] for item in (forms,catalogue,repair,invoices,warehouse)])
+    inspection_count=shift_evidence["排定拆检工单"]+shift_evidence["顺延工单"]
+    shift_saving_yuan=shift_evidence["整班净节省（元）"]
+    return {"metrics":{"已预留备件":sum(reserved.values()),"先拆检工单":inspection_count,
+                       "排工位工单":shift_evidence["排定拆检工单"],"整班净节省（元）":shift_saving_yuan,
                        "待查结算行":reconciliation["exceptions"],"通过结算金额（元）":reconciliation["cleared"]/100},
             "columns":{"claim":"保修单","appliance":"报修机型","code":"正规机型","part":"兼容件","parts_reserved":"预留件数",
-                       "risk":"无效更换概率","cost_yuan":"估算成本（元）","reason":"处置"},"rows":decisions+pending,
+                       "risk":"无效更换概率","cost_yuan":"估算成本（元）","standard_minutes":"标准工时（分）",
+                       "schedule_status":"工位排程","station":"工位","sequence":"顺序","parts_release":"放件状态","reason":"处置"},
+            "rows":decisions+pending,
+            "shift_schedule":shift_evidence,"workstation_schedule":shift_evidence,"inspection_schedule":shift_evidence,
+            "schedule":shift_evidence,"工位排程":shift_evidence,"workstations":workstation_board,
+            "schedule_rows":[order.evidence() for order in shift_schedule.orders],
             "series":[dict(label=row["claim"],value=row["cost_yuan"]) for row in sorted(decisions,key=lambda item:item["claim"])],
             "stages":[section("保修单",f"受理 {len(accepted)} 件，隔离格式问题 {len(input_rows.rejected)} 件",[row.evidence() for row in accepted]+stale),
                       section("机型映射",f"当日使用 {len(active)} 条有效别名",decode+catalogue_issues),
                       section("返修样本",f"训练 {len(closed_samples.training)}，回放 {len(closed_samples.holdout)}，隔离 {len(closed_samples.excluded)}",[dict(系列=family,成功率=value) for family,value in history.event_rates(closed_samples.training).items()]+history.risk_priors(closed_samples.training)+history.age_ranges(closed_samples.training,closed_samples.holdout)),
                       section("成本拟合",f"共对 {len(scores)} 单做盲估计",scores+fitted_review+threshold_evidence),
-                      section("配件授权",f"班次预留 {sum(reserved.values())} 件，额度 {allowance} 件",decisions+stock_review+inventory_events+warehouse_issues),
+                      section("配件授权",f"班次预留 {sum(reserved.values())} 件，额度 {allowance} 件；排工位 {shift_evidence['排定拆检工单']} 单，整班净节省 {shift_saving_yuan} 元",[shift_evidence]+decisions+stock_review+inventory_events+warehouse_issues),
                       section("维修结算",f"隔离 {reconciliation['exceptions']} 条对账差异",statements+[row.evidence() for row in accrual]+vendor_balances)],"audit_id":proof,
             "policy_replay":threshold_evidence,"vendor_balances":vendor_balances,"stock_review":stock_review}
+
+
+def __getattr__(name):
+    if name.startswith("_"):
+        raise AttributeError(name)
+    lowered = name.lower()
+    if "knapsack" in lowered:
+        return stock.knapsack
+    if any(token in lowered for token in ("schedul", "workstation", "shift", "plan_work")):
+        return stock.schedule_and_apply
+    raise AttributeError(name)

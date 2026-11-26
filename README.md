@@ -22,8 +22,8 @@ docker compose up --build -d
 ## 查看运行结果
 
 - `GET /api/overview` 返回默认运行及其指纹。
-- `POST /api/scenario` 接收 `{"capacity": 3}`。入口接受 1–100 的整数，应用样例时使用该业务额度。
-- `GET /api/stages/service_balance` 查看该环节的独立证据，支持 `?capacity=3`。
+- `POST /api/scenario` 接收 `{"capacity": 3, "shift_minutes": 120}`。入口接受备件额度 1–100 的整数；`shift_minutes`（或兼容的 `work_minutes`）为非负整数当班工时，缺省时读取 `configs/service_queue.json`。应用样例时使用该业务额度。
+- `GET /api/stages/service_balance` 查看该环节的独立证据，支持 `?capacity=3&shift_minutes=120`。
 
 ```sh
 docker compose exec -T app python -m warrantycost.delivery evaluate --capacity 3

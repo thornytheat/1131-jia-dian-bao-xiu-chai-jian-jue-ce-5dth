@@ -25,3 +25,4 @@
 | TRAP-43 | 回放没有换件失败案例 | 召回率误显示为满分或崩溃 | 显式返回未知召回 | `src/warrantycost/claim_cost_model/analysis.py` | `tests/test_claim_cost_model.py::test_no_positive_repairs_reports_unknown_recall` |
 | TRAP-44 | 未见过工况恰好给低返修风险 | 无保护地批准更换 | 按训练统计量给分布外门槛 | `src/warrantycost/parts_authorization/analysis.py` | `tests/test_parts_authorization.py::test_high_confidence_outlier_is_never_automatically_approved` |
 | TRAP-53 | 把稀有工况放进评估批次 | 同单得到随同批其他单变化的打分 | 按固定模型逐条执行 | `src/warrantycost/claim_cost_model/analysis.py` | `tests/test_claim_cost_model.py::test_prediction_not_affected_by_other_service_case` |
+| TRAP-55 | 先拆单笔最省的工单 | 大工单占满工时，挤掉组合净节省更高的几单 | 按标准工时和整数分净节省求 0/1 背包，整单顺延 | `src/warrantycost/parts_authorization/scheduling.py` | `tests/test_shift_workstation_schedule.py::test_shift_knapsack_prefers_combined_savings_over_largest_order` |

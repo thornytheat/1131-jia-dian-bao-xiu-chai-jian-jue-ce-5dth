@@ -168,11 +168,14 @@ byId('scenario').addEventListener('submit', async (event) => {
     event.preventDefault();
     const button = byId('submit');
     const capacity = byId('capacity').valueAsNumber;
+    const shiftMinutes = byId('shift-minutes').valueAsNumber;
+    const payload = {capacity};
+    if (Number.isFinite(shiftMinutes)) payload.shift_minutes = shiftMinutes;
     button.disabled = true;
     announce('正在计算');
     try {
         render(await getResult('/api/scenario', {
-            method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({capacity})
+            method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(payload)
         }));
         announce('方案已更新');
     } catch (error) {

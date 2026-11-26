@@ -3,6 +3,9 @@
   "term_months": 36,
   "holdout_days": 12,
   "global_cap": 15,
+  "shift_minutes": 120,
+  "work_minutes": 120,
+  "workstation_count": 1,
   "probable_failure": 0.46,
   "radius": 6.5,
   "part_stock": {
